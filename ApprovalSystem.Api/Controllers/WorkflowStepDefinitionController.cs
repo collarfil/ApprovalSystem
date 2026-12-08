@@ -1,3 +1,4 @@
+using ApprovalSystem.Api.Security;
 using ApprovalSystem.Application.DTOs.WorkflowStepDefinitions;
 using ApprovalSystem.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -5,53 +6,53 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ApprovalSystem.Api.Controllers;
 
+/// <summary>Approval levels of a workflow. Levels run strictly in ascending StepOrder. Writes require Admin.</summary>
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
+[Produces("application/json")]
 public class WorkflowStepDefinitionController : ControllerBase
 {
     private readonly IWorkflowStepDefinitionService _service;
 
-    public WorkflowStepDefinitionController(
-        IWorkflowStepDefinitionService service)
-    {
-        _service = service;
-    }
+    public WorkflowStepDefinitionController(IWorkflowStepDefinitionService service) => _service = service;
 
+    /// <summary>Add an approval level (Admin).</summary>
+    /// <remarks>StepOrder must be unique among the workflow's active levels; role and escalation role must exist.</remarks>
     [HttpPost]
-    public async Task<IActionResult> Create(
-        CreateWorkflowStepDefinitionDto dto)
-    {
-        var result = await _service.CreateAsync(dto);
+    [Authorize(Policy = Policies.Admin)]
+    [ProducesResponseType(typeof(WorkflowStepDefinitionResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> Create(CreateWorkflowStepDefinitionDto dto) => Ok(await _service.CreateAsync(dto));
 
-        return Ok(result);
-    }
-
+    /// <summary>List all levels of all workflows.</summary>
     [HttpGet]
-    public async Task<IActionResult> GetAll()
-    {
-        return Ok(await _service.GetAllAsync());
-    }
+    [ProducesResponseType(typeof(IEnumerable<WorkflowStepDefinitionResponseDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAll() => Ok(await _service.GetAllAsync());
 
-    [HttpGet("{id}")]
+    /// <summary>Get one level.</summary>
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType(typeof(WorkflowStepDefinitionResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id)
     {
         var result = await _service.GetByIdAsync(id);
-
-        if (result == null)
-            return NotFound();
-
-        return Ok(result);
+        return result == null ? NotFound() : Ok(result);
     }
 
-    [HttpDelete("{id}")]
+    /// <summary>Update a level (Admin). Affects levels assigned after the change; existing assignments stay.</summary>
+    [HttpPut("{id:guid}")]
+    [Authorize(Policy = Policies.Admin)]
+    [ProducesResponseType(typeof(WorkflowStepDefinitionResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> Update(Guid id, UpdateWorkflowStepDefinitionDto dto) => Ok(await _service.UpdateAsync(id, dto));
+
+    /// <summary>Deactivate a level (Admin).</summary>
+    [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.Admin)]
     public async Task<IActionResult> Delete(Guid id)
     {
         await _service.DeleteAsync(id);
-
-        return Ok(new
-        {
-            message = "Workflow step deleted"
-        });
+        return Ok(new { message = "Workflow step deleted" });
     }
 }

@@ -1,11 +1,14 @@
 using ApprovalSystem.Application.DTOs.Users;
 using ApprovalSystem.Application.Interfaces;
+using ApprovalSystem.Api.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ApprovalSystem.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class UserController : ControllerBase
 {
     private readonly IUserService _service;
@@ -16,6 +19,7 @@ public class UserController : ControllerBase
         _service = service;
     }
 
+    [Authorize(Policy = Policies.Admin)]
     [HttpPost]
     public async Task<IActionResult> Create(
         CreateUserDto dto)
@@ -48,6 +52,7 @@ public class UserController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Policy = Policies.Admin)]
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(
         Guid id)

@@ -1,11 +1,14 @@
 using ApprovalSystem.Application.DTOs.Role;
 using ApprovalSystem.Application.Interfaces;
+using ApprovalSystem.Api.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ApprovalSystem.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class RoleController : ControllerBase
 {
     private readonly IRoleService _service;
@@ -16,6 +19,7 @@ public class RoleController : ControllerBase
         _service = service;
     }
 
+    [Authorize(Policy = Policies.Admin)]
     [HttpPost]
     public async Task<IActionResult> Create(
         CreateRoleDto dto)
@@ -46,6 +50,7 @@ public class RoleController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Policy = Policies.Admin)]
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(
         Guid id)

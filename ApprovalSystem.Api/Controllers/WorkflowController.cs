@@ -1,3 +1,4 @@
+using ApprovalSystem.Api.Security;
 using ApprovalSystem.Application.DTOs.Approvals;
 using ApprovalSystem.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -5,66 +6,40 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ApprovalSystem.Api.Controllers;
 
+/// <summary>
+/// Legacy aliases of /api/Approval/approve|reject|escalate, kept for older clients.
+/// They run the same rules as /api/Approval. New clients should use /api/Approval.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
+[Produces("application/json")]
 public class WorkflowController : ControllerBase
 {
-    private readonly IWorkflowEngine _workflowEngine;
+    private readonly IApprovalService _approvalService;
+    private readonly ICallerAccessor _caller;
 
-    public WorkflowController(
-        IWorkflowEngine workflowEngine)
+    public WorkflowController(IApprovalService approvalService, ICallerAccessor caller)
     {
-        _workflowEngine = workflowEngine;
+        _approvalService = approvalService;
+        _caller = caller;
     }
 
-
+    /// <summary>Deprecated alias of POST /api/Approval/approve.</summary>
     [HttpPost("approve")]
-    public async Task<IActionResult> Approve(
-        ApproveRequestDto dto)
-    {
-        await _workflowEngine.ApproveStepAsync(
-            dto.RequestId,
-            dto.ApproverId,
-            dto.Comment);
+    [Obsolete("Use POST /api/Approval/approve")]
+    public async Task<ActionResult<ApprovalActionResultDto>> Approve(ApproveRequestDto dto) =>
+        Ok(await _approvalService.ApproveAsync(dto, _caller.Current));
 
-        return Ok(new
-        {
-            Message = "Request approved"
-        });
-    }
-
-
-
+    /// <summary>Deprecated alias of POST /api/Approval/reject.</summary>
     [HttpPost("reject")]
-    public async Task<IActionResult> Reject(
-        RejectRequestDto dto)
-    {
-        await _workflowEngine.RejectStepAsync(
-            dto.RequestId,
-            dto.ApproverId,
-            dto.Reason);
+    [Obsolete("Use POST /api/Approval/reject")]
+    public async Task<ActionResult<ApprovalActionResultDto>> Reject(RejectRequestDto dto) =>
+        Ok(await _approvalService.RejectAsync(dto, _caller.Current));
 
-        return Ok(new
-        {
-            Message = "Request rejected"
-        });
-    }
-
-
-
+    /// <summary>Deprecated alias of POST /api/Approval/escalate.</summary>
     [HttpPost("escalate")]
-    public async Task<IActionResult> Escalate(
-        EscalateRequestDto dto)
-    {
-        await _workflowEngine.EscalateStepAsync(
-            dto.RequestId,
-            dto.ApproverId,
-            dto.Reason);
-
-        return Ok(new
-        {
-            Message = "Request escalated"
-        });
-    }
+    [Obsolete("Use POST /api/Approval/escalate")]
+    public async Task<ActionResult<ApprovalActionResultDto>> Escalate(EscalateRequestDto dto) =>
+        Ok(await _approvalService.EscalateAsync(dto, _caller.Current));
 }

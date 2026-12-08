@@ -10,31 +10,45 @@ using ApprovalSystem.Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using ApprovalSystem.Api.Middleware;
+using ApprovalSystem.Api.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Controllers
 builder.Services.AddControllers();
 
-// Swagger Setup
+// Swagger / OpenAPI
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title = "Approval System API",
-        Version = "v1"
+        Title = "Approval Engine API",
+        Version = "v2",
+        Description =
+            "Multi-level approval engine for Finance, HR, Medical, Purchase and any other department.\n\n" +
+            "**Rules the engine enforces**\n" +
+            "- The approver is always the authenticated user (JWT). Body fields such as `approverId` are ignored.\n" +
+            "- Nobody can approve, reject, escalate or return their own request, and a requester is never assigned to it.\n" +
+            "- Levels run strictly in order; only the assignee of the current level can act.\n" +
+            "- A user who approved one level of a request is never assigned another level of it (four-eyes).\n" +
+            "- Every write is one transaction guarded by PostgreSQL `xmin` optimistic concurrency. " +
+            "Send the `rowVersion` you last read; a stale or concurrent write returns **409 Conflict**.\n\n" +
+            "**Errors** are `application/problem+json` with `status`, `title`, `detail` and `message`: " +
+            "401 bad credentials or token, 403 not allowed, 404 not found, 409 concurrency conflict, " +
+            "422 business rule violated, 400 validation failed.\n\n" +
+            "**Authorize**: call `POST /api/Auth/login`, then click *Authorize* and paste the `token` (without the word Bearer)."
     });
 
-    // Add JWT Authentication
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
-        Type = SecuritySchemeType.ApiKey,
-        Scheme = "Bearer",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "JWT Authorization header using the Bearer scheme. Enter 'Bearer' [space] and then your token in the text input below. Example: \"Bearer 12345abcdef\""
+        Description = "Paste the JWT returned by POST /api/Auth/login."
     });
 
     c.AddSecurityRequirement(new OpenApiSecurityRequirement
@@ -42,15 +56,20 @@ builder.Services.AddSwaggerGen(c =>
         {
             new OpenApiSecurityScheme
             {
-                Reference = new OpenApiReference
-                {
-                    Type = ReferenceType.SecurityScheme,
-                    Id = "Bearer"
-                }
+                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
             },
-            new string[] {}
+            Array.Empty<string>()
         }
     });
+
+    foreach (var xml in new[] { "ApprovalSystem.Api.xml", "ApprovalSystem.Application.xml" })
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, xml);
+        if (File.Exists(path))
+            c.IncludeXmlComments(path, includeControllerXmlComments: true);
+    }
+
+    c.CustomSchemaIds(t => t.FullName!.Replace("ApprovalSystem.Application.DTOs.", string.Empty).Replace("+", "."));
 });
 
 // CORS --- UPDATED TO ALLOW LOCALHOST AND ALL VERCEL SUBDOMAINS ---
@@ -134,22 +153,61 @@ builder.Services
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(Policies.Admin, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireAssertion(ctx => AdminRules.IsAdmin(ctx.User, builder.Configuration)));
+});
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICallerAccessor, HttpCallerAccessor>();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+// Schema only: `dotnet run -- --migrate-only` applies pending EF migrations and exits.
+// No dotnet-ef tool needed.
+if (args.Contains("--migrate-only"))
 {
-    app.UseDeveloperExceptionPage();
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ApprovalSystem.Infrastructure.Persistence.ApprovalDbContext>();
+    await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.MigrateAsync(db.Database);
+    app.Logger.LogInformation("Migrations applied.");
+    return;
 }
 
-// Enable Swagger
-app.UseSwagger();
-app.UseSwaggerUI(c =>
+// Demo data: `dotnet run -- --seed` (or --seed-only to exit afterwards), or Seed:Enabled=true.
+// Applies pending migrations, then seeds only if the demo admin does not exist yet.
+if (args.Contains("--seed") || args.Contains("--seed-only") || app.Configuration.GetValue<bool>("Seed:Enabled"))
 {
-    c.SwaggerEndpoint("/swagger/v1/swagger.json", "Approval System API V1");
-    c.RoutePrefix = "swagger";
-});
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider
+        .GetRequiredService<ApprovalSystem.Infrastructure.Persistence.Seeding.DatabaseSeeder>()
+        .SeedAsync();
+
+    if (args.Contains("--seed-only"))
+        return;
+}
+
+// Maps domain exceptions to 401/403/404/409/422 problem responses.
+app.UseExceptionHandler();
+// Empty 401/403/404 responses (e.g. from authorization policies) get a ProblemDetails body too.
+app.UseStatusCodePages();
+
+// Swagger UI and the OpenAPI document: always on in Development; elsewhere only when
+// Swagger:Enabled = true (env var Swagger__Enabled=true). Off by default in production.
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Approval Engine API v2");
+        c.DisplayRequestDuration();
+        c.RoutePrefix = "swagger";
+    });
+}
 
 app.UseRouting();
 app.UseCors("ReactPolicy");
@@ -161,5 +219,7 @@ app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Timestamp = Dat
 
 app.MapControllers();
 
-
 app.Run();
+
+/// <summary>Entry point; public for integration tests.</summary>
+public partial class Program { }

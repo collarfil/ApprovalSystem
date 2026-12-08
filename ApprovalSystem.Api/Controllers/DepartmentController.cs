@@ -1,11 +1,14 @@
 using ApprovalSystem.Application.DTOs.Department;
 using ApprovalSystem.Application.Interfaces;
+using ApprovalSystem.Api.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ApprovalSystem.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class DepartmentController : ControllerBase
 {
     private readonly IDepartmentService _service;
@@ -16,6 +19,7 @@ public class DepartmentController : ControllerBase
         _service = service;
     }
 
+    [Authorize(Policy = Policies.Admin)]
     [HttpPost]
     public async Task<IActionResult> Create(
         CreateDepartmentDto dto)
@@ -23,6 +27,8 @@ public class DepartmentController : ControllerBase
         return Ok(await _service.CreateAsync(dto));
     }
 
+    /// <summary>List departments. Anonymous, so the registration page can load them.</summary>
+    [AllowAnonymous]
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
@@ -36,6 +42,7 @@ public class DepartmentController : ControllerBase
         return Ok(await _service.GetByIdAsync(id));
     }
 
+    [Authorize(Policy = Policies.Admin)]
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(
         Guid id)
